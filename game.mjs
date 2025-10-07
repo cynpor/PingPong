@@ -5,6 +5,7 @@ const brush = canvas.getContext("2d"); // Gi meg en malekost.
 // GAME VARIABLES -------------------------------------------------------------
 const MIN_SPEED = 2;
 const MAX_SPEED = 4;
+const MAX_BALL_SPEED = 15;
 
 const PADDLE_PADDING = 10;
 const PADDLE_WIDTH = 20;
@@ -15,6 +16,14 @@ const NPC_SPEED = 3;
 const CENTER = canvas.width / 2;
 const RIGHT_BORDER = canvas.width;
 const LEFT_BORDER = 0;
+let leftScore = 0;
+let rightScore = 0;
+let startTime;
+const matchDuration = 90;
+let countdownTimer = matchDuration;
+const freezeNPCDuration = 2;
+let freezeNPCStartTime;
+let freezeNPC = false;
 
 const ball = {
   x: 310,
@@ -49,15 +58,50 @@ const pitch = {
   color: "#000",
 };
 
+// EVENT LISTENERS ------------------------------------------------------------
+document.addEventListener("keydown", function(event) {
+  if (event.key === "l" || event.key === "L") {
+    freezeNPC = true;
+    freezeNPCStartTime = countdownTimer;
+  }
+});
+
+document.addEventListener("keydown", function(event) {
+  if (event.key === "c" || event.key === "C") {
+    paddle.y = ball.y;
+  }
+});
+
+document.addEventListener("keydown", function(event) {
+  if (event.key === "+") {
+    ball.radius += 5;
+  }
+});
+
+document.addEventListener("keydown", function(event) {
+  if (event.key === "-") {
+    if (ball.radius > 5) {
+      ball.radius -= 5;
+    }
+  }
+});
+
+
 // GAME ENGINE ----------------------------------------------------------------
 function update() {
-  moveBall(ball);
-  movePaddle(npcPaddle);
-  keepBallOnPitch(ball);
-  dealWithColision(paddle, ball);
-  dealWithColision(npcPaddle, ball);
-  draw();
-  requestAnimationFrame(update);
+  if (countdownTimer > 0){
+    moveBall(ball);
+    if (!freezeNPC) {
+      movePaddle(npcPaddle);
+    } 
+    keepBallOnPitch(ball);
+    dealWithCollision(paddle, ball);
+    dealWithCollision(npcPaddle, ball);
+    dealWithFrozenNPC();
+    updateTimer();
+    draw();
+    requestAnimationFrame(update);
+  }
 }
 
 function draw() {
@@ -66,11 +110,15 @@ function draw() {
   drawBall(ball);
   drawPaddle(paddle);
   drawPaddle(npcPaddle);
+  drawScore(leftScore, LEFT_BORDER + 150, 100);
+  drawScore(rightScore, RIGHT_BORDER - 150, 100);
+  drawTimer(countdownTimer, RIGHT_BORDER - 100, 40);
 }
 
 function init() {
-  centerVericalyItemIn(paddle, canvas);
-  centerVericalyItemIn(npcPaddle, canvas);
+  startTime = Date.now();
+  centerVerticallyItemIn(paddle, canvas);
+  centerVerticallyItemIn(npcPaddle, canvas);
   giveBallRandomSpeed(ball);
   update();
 }
@@ -96,7 +144,16 @@ function keepBallOnPitch(ball) {
   const topBorder = 0 + ball.radius;
   const bottomBorder = canvas.height - ball.radius;
 
-  if (ball.x < leftBorder || ball.x > rightBorder) {
+  const rightScored = ball.x < leftBorder;
+  const leftScored = ball.x > rightBorder;
+
+  if (rightScored || leftScored) {
+    if (rightScored) {
+      rightScore += 1;
+    } else if (leftScored) {
+      leftScore += 1;
+    }
+
     // MÅL!!!!!!
     putBallInCenterOfPitch(ball);
     giveBallRandomSpeed(ball);
@@ -106,6 +163,7 @@ function keepBallOnPitch(ball) {
     ball.speedY = ball.speedY * -1;
   }
 }
+
 
 function putBallInCenterOfPitch(ball) {
   ball.x = (canvas.width - ball.radius * 2) * 0.5;
@@ -124,7 +182,7 @@ function giveBallRandomSpeed(ball) {
   }
 }
 
-function dealWithColision(paddle, ball) {
+function dealWithCollision(paddle, ball) {
   const paddleTop = paddle.y;
   const paddleBottom = paddle.y + paddle.height;
   let paddleBorder = paddle.x + paddle.width + ball.radius;
@@ -146,11 +204,44 @@ function dealWithColision(paddle, ball) {
   }
 
   if (changeVector) {
-    ball.speedX = ball.speedX * -1.05;
-    ball.speedY = ball.speedY * -1.05;
+    const ballSpeedX = ball.speedX * -1.05;
 
-    console.log(ball.speedX);
+    if (ballSpeedX > MAX_BALL_SPEED) {
+      ball.speedX = MAX_BALL_SPEED;
+    } else if (ballSpeedX < (MAX_BALL_SPEED * -1)) {
+      ball.speedX = MAX_BALL_SPEED * -1;
+    } else {
+      ball.speedX = ballSpeedX;
+    }
+
+    deflect(paddle, ball);
   }
+}
+
+function deflect(paddle, ball) {
+  const middleOfPaddle = paddle.y + (PADDLE_HEIGHT / 2);
+  const middleOfBall = ball.y;
+
+  const ballSpeedY = ball.speedY * ((middleOfPaddle - middleOfBall) / 10);
+
+  if (ballSpeedY > MAX_BALL_SPEED) {
+      ball.speedY = MAX_BALL_SPEED;
+    } else if (ballSpeedY < (MAX_BALL_SPEED * -1)) {
+      ball.speedY = MAX_BALL_SPEED * -1;
+    } else {
+      ball.speedY = ballSpeedY;
+    }
+}
+
+function dealWithFrozenNPC() {
+  if (freezeNPCStartTime >= (countdownTimer + freezeNPCDuration)) {
+    freezeNPC = false;
+  }
+}
+
+function updateTimer() {
+  secondsPassed = (Date.now() - startTime) / 1000;
+  countdownTimer = Math.ceil(matchDuration - secondsPassed);
 }
 
 function moveBall(ball) {
@@ -178,6 +269,17 @@ function drawPitch(pitch) {
   brush.fillRect(pitch.width * 0.5, 0, 4, pitch.height);
 }
 
+function drawScore(score, x, y) {
+  brush.fillStyle = "white";
+  brush.font = "50px serif";
+  brush.fillText(score, x, y);
+}
+function drawTimer(timer, x, y) {
+  brush.fillStyle = "white";
+  brush.font = "20px serif";
+  brush.fillText("timer: " + timer, x, y);
+}
+
 // UTILITY FUNCTIONS ----------------------------------------------------------
 
 canvas.addEventListener("mousemove", onMouseMove);
@@ -190,7 +292,7 @@ function randomNumberBetween(max, min) {
   return Math.round(Math.random() * (max - min)) + min;
 }
 
-function centerVericalyItemIn(item, target) {
+function centerVerticallyItemIn(item, target) {
   item.y = target.height * 0.5 - item.height * 0.5;
 }
 
